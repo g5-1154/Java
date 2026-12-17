@@ -31,8 +31,7 @@ public class Student extends User implements Buyer, Seller {
 
     @Override
     public void purchaseProduct(Product product) {
-        if (product.isAvailable()) {
-            product.setAvailable(false);
+        if (product.tryPurchase()) {
             System.out.println("Purchase successful: " + product.getName());
         } else {
             System.out.println("Product is no longer available.");

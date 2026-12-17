@@ -19,6 +19,7 @@ public class UniMartApp {
         try (Connection connection = DatabaseConnection.getConnection()) {
 
             conn = connection;
+            ensureSampleProducts(conn);
 
             System.out.println("========================================");
             System.out.println("               UNIMART");
@@ -59,11 +60,99 @@ public class UniMartApp {
             }
 
         } catch (SQLException e) {
-            System.out.println("Database connection error!");
+            System.out.println("Database startup error!");
             e.printStackTrace();
         }
 
         sc.close();
+    }
+
+    private static void ensureSampleProducts(Connection conn)
+            throws SQLException {
+
+        String demoSellerEmail = "demo@unimart.local";
+        int sellerId;
+
+        String findSellerQuery =
+                "SELECT user_id FROM students WHERE email = ?";
+        try (PreparedStatement findSeller =
+                     conn.prepareStatement(findSellerQuery)) {
+            findSeller.setString(1, demoSellerEmail);
+
+            try (ResultSet result = findSeller.executeQuery()) {
+                if (result.next()) {
+                    sellerId = result.getInt("user_id");
+                } else {
+                    String insertSellerQuery =
+                            "INSERT INTO students "
+                            + "(student_id, name, email, password, university) "
+                            + "VALUES (?, ?, ?, ?, ?)";
+                    try (PreparedStatement insertSeller =
+                                 conn.prepareStatement(
+                                         insertSellerQuery,
+                                         Statement.RETURN_GENERATED_KEYS)) {
+                        insertSeller.setString(1, "UM-DEMO-001");
+                        insertSeller.setString(2, "UniMart Demo Seller");
+                        insertSeller.setString(3, demoSellerEmail);
+                        insertSeller.setString(4, "demo1234");
+                        insertSeller.setString(5, "Chitkara University");
+                        insertSeller.executeUpdate();
+
+                        try (ResultSet generatedKeys =
+                                     insertSeller.getGeneratedKeys()) {
+                            if (!generatedKeys.next()) {
+                                throw new SQLException(
+                                        "Could not retrieve demo seller ID.");
+                            }
+                            sellerId = generatedKeys.getInt(1);
+                        }
+                    }
+                }
+            }
+        }
+
+        String[][] sampleProducts = {
+            {"Wireless Mouse", "Electronics", "799.00", "New"},
+            {"Bluetooth Headphones", "Electronics", "1499.00", "New"},
+            {"Scientific Calculator", "Electronics", "899.00", "Second-hand"},
+            {"USB-C Hub", "Electronics", "1299.00", "New"},
+            {"Introduction to Algorithms", "Books", "1200.00", "Second-hand"},
+            {"Database System Concepts", "Books", "950.00", "Second-hand"},
+            {"Clean Code", "Books", "800.00", "Second-hand"},
+            {"Engineering Mathematics", "Books", "500.00", "Second-hand"},
+            {"Campus Hoodie", "Fashion", "799.00", "New"},
+            {"Denim Jacket", "Fashion", "999.00", "Second-hand"},
+            {"Running Sneakers", "Fashion", "1499.00", "New"},
+            {"Classic T-Shirt", "Fashion", "399.00", "New"}
+        };
+        String insertProductQuery =
+                "INSERT INTO products "
+                + "(name, category, price, product_condition, seller_id) "
+                + "SELECT ?, ?, ?, ?, ? "
+                + "WHERE NOT EXISTS (SELECT 1 FROM products "
+                + "WHERE name = ? AND category = ? AND seller_id = ? "
+                + "AND available = TRUE)";
+
+        int inserted = 0;
+        try (PreparedStatement insertProduct =
+                     conn.prepareStatement(insertProductQuery)) {
+            for (String[] product : sampleProducts) {
+                insertProduct.setString(1, product[0]);
+                insertProduct.setString(2, product[1]);
+                insertProduct.setDouble(3, Double.parseDouble(product[2]));
+                insertProduct.setString(4, product[3]);
+                insertProduct.setInt(5, sellerId);
+                insertProduct.setString(6, product[0]);
+                insertProduct.setString(7, product[1]);
+                insertProduct.setInt(8, sellerId);
+                inserted += insertProduct.executeUpdate();
+            }
+        }
+
+        if (inserted > 0) {
+            System.out.println("Added " + inserted
+                    + " sample products for browsing.");
+        }
     }
 
     // Safe integer input
@@ -418,7 +507,7 @@ public class UniMartApp {
                     return;
             }
 
-            addProduct(conn, product);
+            addProduct(product);
 
         } catch (IllegalArgumentException e) {
             System.out.println(e.getMessage());
@@ -427,19 +516,23 @@ public class UniMartApp {
 
     // INSERT PRODUCT INTO DATABASE
 
-    private static void addProduct(Connection conn, Product product) {
+    // Product inserts are synchronized and use a connection owned by this insert.
+    private static synchronized void addProduct(Product product) {
 
         String query = "INSERT INTO products "
                 + "(name, category, price, product_condition, seller_id) "
-                + "VALUES ('" + product.getName() + "', '"
-                + product.getCategory() + "', "
-                + product.getPrice() + ", '"
-                + product.getCondition() + "', "
-                + product.getSellerId() + ")";
+                + "VALUES (?, ?, ?, ?, ?)";
 
-        try (Statement s = conn.createStatement()) {
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(query)) {
 
-            int rows = s.executeUpdate(query);
+            statement.setString(1, product.getName());
+            statement.setString(2, product.getCategory());
+            statement.setDouble(3, product.getPrice());
+            statement.setString(4, product.getCondition());
+            statement.setInt(5, product.getSellerId());
+
+            int rows = statement.executeUpdate();
 
             if (rows > 0) {
                 System.out.println("Product listed successfully!");
@@ -462,69 +555,124 @@ public class UniMartApp {
 
         int productId = readInt("\nEnter Product ID: ");
 
-        String query = "SELECT * FROM products WHERE product_id = "
-                + productId + " AND available = TRUE";
+        int buyerId = student.getUserId();
+        Thread buyerThread = new Thread(
+                () -> purchaseProductSafely(productId, buyerId),
+                "buyer-" + buyerId
+        );
+        buyerThread.start();
 
-        try (Statement s = conn.createStatement();
-             ResultSet rs = s.executeQuery(query)) {
+        try {
+            buyerThread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            System.out.println("Purchase request was interrupted.");
+        }
+    }
 
-            if (!rs.next()) {
-                System.out.println("Product not found or unavailable.");
-                return;
-            }
+    // The Java monitor serializes local purchases; the row lock also protects
+    // against purchases made by other application processes.
+    static synchronized boolean purchaseProductSafely(
+            int productId, int buyerId) {
 
-            int sellerId = rs.getInt("seller_id");
-            double amount = rs.getDouble("price");
+        try (Connection transactionConnection =
+                     DatabaseConnection.getConnection()) {
 
-            if (sellerId == student.getUserId()) {
-                System.out.println("You cannot purchase your own product.");
-                return;
-            }
+            transactionConnection.setTransactionIsolation(
+                    Connection.TRANSACTION_READ_COMMITTED);
+            transactionConnection.setAutoCommit(false);
 
-            conn.setAutoCommit(false);
+            try {
+                int sellerId;
+                double amount;
+                boolean available;
 
-            try (Statement update = conn.createStatement();
-                 Statement insert = conn.createStatement()) {
+                String selectQuery =
+                        "SELECT seller_id, price, available FROM products "
+                        + "WHERE product_id = ? FOR UPDATE";
+
+                try (PreparedStatement select =
+                             transactionConnection.prepareStatement(
+                                     selectQuery)) {
+                    select.setInt(1, productId);
+
+                    try (ResultSet result = select.executeQuery()) {
+                        if (!result.next()) {
+                            transactionConnection.rollback();
+                            System.out.println("Product not found.");
+                            return false;
+                        }
+
+                        sellerId = result.getInt("seller_id");
+                        amount = result.getDouble("price");
+                        available = result.getBoolean("available");
+                    }
+                }
+
+                if (!available) {
+                    transactionConnection.rollback();
+                    System.out.println("Insufficient stock available.");
+                    return false;
+                }
+
+                if (sellerId == buyerId) {
+                    transactionConnection.rollback();
+                    System.out.println(
+                            "You cannot purchase your own product.");
+                    return false;
+                }
 
                 String updateQuery =
                         "UPDATE products SET available = FALSE "
-                        + "WHERE product_id = " + productId
-                        + " AND available = TRUE";
+                        + "WHERE product_id = ? AND available = TRUE";
 
-                int updated = update.executeUpdate(updateQuery);
+                try (PreparedStatement update =
+                             transactionConnection.prepareStatement(
+                                     updateQuery)) {
+                    update.setInt(1, productId);
 
-                if (updated == 0) {
-                    conn.rollback();
-                    System.out.println("Product is no longer available.");
-                    return;
+                    if (update.executeUpdate() != 1) {
+                        transactionConnection.rollback();
+                        System.out.println(
+                                "Insufficient stock available.");
+                        return false;
+                    }
                 }
 
                 String insertQuery =
                         "INSERT INTO transactions "
                         + "(buyer_id, seller_id, product_id, amount, status) "
-                        + "VALUES (" + student.getUserId() + ", "
-                        + sellerId + ", " + productId + ", "
-                        + amount + ", 'Completed')";
+                        + "VALUES (?, ?, ?, ?, 'Completed')";
 
-                insert.executeUpdate(insertQuery);
+                try (PreparedStatement insert =
+                             transactionConnection.prepareStatement(
+                                     insertQuery)) {
+                    insert.setInt(1, buyerId);
+                    insert.setInt(2, sellerId);
+                    insert.setInt(3, productId);
+                    insert.setDouble(4, amount);
+                    insert.executeUpdate();
+                }
 
-                conn.commit();
-
-                System.out.println("Purchase successful!");
+                transactionConnection.commit();
+                System.out.println(
+                        "Purchase successful for buyer " + buyerId + "!");
                 System.out.println("Amount: Rs. " + amount);
+                return true;
 
             } catch (SQLException e) {
-
-                conn.rollback();
-                System.out.println("Purchase failed.");
-                e.printStackTrace();
-
-            } finally {
-                conn.setAutoCommit(true);
+                try {
+                    transactionConnection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
             }
 
         } catch (SQLException e) {
+            System.out.println("Purchase failed.");
             e.printStackTrace();
+            return false;
         }
     }
 

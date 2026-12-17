@@ -13,13 +13,13 @@ public class ProductService {
     }
 
     // Add a product
-    public void addProduct(Product product) {
+    public synchronized void addProduct(Product product) {
         products.add(product);
         System.out.println("Product listed successfully!");
     }
 
     // Display all available products
-    public void displayProducts() {
+    public synchronized void displayProducts() {
 
         if (products.isEmpty()) {
             System.out.println("No products available.");
@@ -34,7 +34,7 @@ public class ProductService {
     }
 
     // Search product by name
-    public Product searchProduct(String name) {
+    public synchronized Product searchProduct(String name) {
 
         for (Product product : products) {
             if (product.getName().equalsIgnoreCase(name)
@@ -47,7 +47,7 @@ public class ProductService {
     }
 
     // Search product by ID
-    public Product getProductById(int productId) {
+    public synchronized Product getProductById(int productId) {
 
         for (Product product : products) {
             if (product.getProductId() == productId) {
@@ -59,11 +59,11 @@ public class ProductService {
     }
 
     // Purchase a product
-    public boolean purchaseProduct(int productId, Student buyer) {
+    public synchronized boolean purchaseProduct(int productId, Student buyer) {
 
         Product product = getProductById(productId);
 
-        if (product == null || !product.isAvailable()) {
+        if (product == null) {
             throw new IllegalArgumentException(
                 "Product not found or unavailable."
             );
@@ -75,13 +75,17 @@ public class ProductService {
             );
         }
 
-        product.setAvailable(false);
+        if (!product.tryPurchase()) {
+            throw new IllegalArgumentException(
+                "Product not found or unavailable."
+            );
+        }
         System.out.println("Purchase successful!");
 
         return true;
     }
 
-    public ArrayList<Product> getProducts() {
+    public synchronized ArrayList<Product> getProducts() {
         return new ArrayList<>(products);
     }
 }

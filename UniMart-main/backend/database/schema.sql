@@ -91,6 +91,56 @@ CREATE TABLE IF NOT EXISTS group_members (
         REFERENCES students(user_id)
 );
 
+-- Sample account and listings for exploring the product categories.
+INSERT INTO students (student_id, name, email, password, university)
+SELECT 'UM-DEMO-001', 'UniMart Demo Seller', 'demo@unimart.local',
+       'demo1234', 'Chitkara University'
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM students
+    WHERE email = 'demo@unimart.local'
+);
+
+INSERT INTO products (name, category, price, product_condition, seller_id)
+SELECT sample.name, sample.category, sample.price,
+       sample.product_condition, seller.user_id
+FROM students AS seller
+CROSS JOIN (
+    SELECT 'Wireless Mouse' AS name, 'Electronics' AS category,
+           799.00 AS price, 'New' AS product_condition
+    UNION ALL
+    SELECT 'Bluetooth Headphones', 'Electronics', 1499.00, 'New'
+    UNION ALL
+    SELECT 'Scientific Calculator', 'Electronics', 899.00, 'Second-hand'
+    UNION ALL
+    SELECT 'USB-C Hub', 'Electronics', 1299.00, 'New'
+    UNION ALL
+    SELECT 'Introduction to Algorithms', 'Books', 1200.00, 'Second-hand'
+    UNION ALL
+    SELECT 'Database System Concepts', 'Books', 950.00, 'Second-hand'
+    UNION ALL
+    SELECT 'Clean Code', 'Books', 800.00, 'Second-hand'
+    UNION ALL
+    SELECT 'Engineering Mathematics', 'Books', 500.00, 'Second-hand'
+    UNION ALL
+    SELECT 'Campus Hoodie', 'Fashion', 799.00, 'New'
+    UNION ALL
+    SELECT 'Denim Jacket', 'Fashion', 999.00, 'Second-hand'
+    UNION ALL
+    SELECT 'Running Sneakers', 'Fashion', 1499.00, 'New'
+    UNION ALL
+    SELECT 'Classic T-Shirt', 'Fashion', 399.00, 'New'
+) AS sample
+WHERE seller.email = 'demo@unimart.local'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM products AS existing
+      WHERE existing.name = sample.name
+        AND existing.category = sample.category
+        AND existing.seller_id = seller.user_id
+        AND existing.available = TRUE
+  );
+
 
 -- ==========================================
 -- SCHEMA CREATION COMPLETED

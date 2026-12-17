@@ -29,7 +29,7 @@ public abstract class Product {
         return name;
     }
 
-    public double getPrice() {
+    public synchronized double getPrice() {
         return price;
     }
 
@@ -41,25 +41,34 @@ public abstract class Product {
         return sellerId;
     }
 
-    public boolean isAvailable() {
+    public synchronized boolean isAvailable() {
         return available;
     }
 
-    public void setPrice(double price) {
+    public synchronized void setPrice(double price) {
         if (price <= 0) {
             throw new IllegalArgumentException("Invalid product price.");
         }
         this.price = price;
     }
 
-    public void setAvailable(boolean available) {
+    public synchronized void setAvailable(boolean available) {
         this.available = available;
+    }
+
+    public synchronized boolean tryPurchase() {
+        if (!available) {
+            return false;
+        }
+
+        available = false;
+        return true;
     }
 
     public abstract String getCategory();
 
     @Override
-    public String toString() {
+    public synchronized String toString() {
         return "\nProduct ID: " + productId +
                 "\nName: " + name +
                 "\nCategory: " + getCategory() +

@@ -14,10 +14,10 @@ public class TransactionService {
     }
 
     // Create a transaction
-    public Transaction createTransaction(
+    public synchronized Transaction createTransaction(
             Student buyer, Product product) {
 
-        if (product == null || !product.isAvailable()) {
+        if (product == null) {
             throw new IllegalArgumentException(
                 "Invalid transaction: Product unavailable."
             );
@@ -26,6 +26,12 @@ public class TransactionService {
         if (product.getSellerId() == buyer.getUserId()) {
             throw new IllegalArgumentException(
                 "Cannot purchase your own product."
+            );
+        }
+
+        if (!product.tryPurchase()) {
+            throw new IllegalArgumentException(
+                "Invalid transaction: Product unavailable."
             );
         }
 
@@ -47,7 +53,7 @@ public class TransactionService {
     }
 
     // Display all transactions
-    public void displayTransactions() {
+    public synchronized void displayTransactions() {
 
         if (transactions.isEmpty()) {
             System.out.println("No transactions found.");
@@ -60,7 +66,8 @@ public class TransactionService {
     }
 
     // Get transactions of a particular student
-    public ArrayList<Transaction> getStudentTransactions(int userId) {
+    public synchronized ArrayList<Transaction> getStudentTransactions(
+            int userId) {
 
         ArrayList<Transaction> result = new ArrayList<>();
 
